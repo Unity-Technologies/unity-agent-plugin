@@ -146,9 +146,11 @@ unity projects create MyGame --template /path/to/template.tgz
 
 **Default template: URP.** Without `--template`, create uses the Editor version's own blank URP template, `com.unity.template.urp-blank`. `--template 3d` names the same template and `--template 2d` names `com.unity.template.universal-2d`. URP is the render pipeline going forward, so create never falls back to a Built-in Render Pipeline template. When the version doesn't offer the URP template, create fails with exit `6` and code `TEMPLATE_NOT_FOUND`, and `data.offered` lists the template ids it does offer; pass one of them with `--template`.
 
+**Which template version create used.** The result's `data.templateVersion` is the version of the template the project came from (`null` when the template carries none), beside `data.template`, its id. An Editor's built-in template can be older than a copy the Hub downloaded for another Editor of the same release line, and the two versions can give different projects. Create keeps using the Editor's own copy, and when the Hub has a newer version of the same template on disk for another Editor of that line (an older copy is never suggested), the json or ndjson envelope carries a `TEMPLATE_OTHER_VERSION_ON_DISK` notification (a human or tsv run prints the same text as a warning on stderr, and `--quiet` drops it): `data.templateVersion` is the version used, `data.otherVersion` and `data.otherEditorVersion` the other copy and the Editor it was downloaded for, and `data.path` the archive. To create from that copy, pass that path with `--template`; the message shows it quoted for your shell.
+
 **Which Editor version create uses.** `--editor-version` wins; `latest` and `lts` there mean the newest official or LTS release in Unity's release list, not the newest installed Editor, and offline they fall back to the release list bundled with the CLI. Without it, create uses the default set with `unity editors default` (or the Hub's "set as default"), else the newest installed Editor, else, when no Editor is installed, the latest release. A version with no installed Editor fails with exit `6` and code `ENGINE_NOT_INSTALLED`, and `data.engineVersion` names it. Under `--format json` or `ndjson` the envelope's `notifications` then carries an `ENGINE_NOT_INSTALLED` entry whose `remediation.command` is the same `projects create` command with `--install-editor` added (a `--git-token` value shows as `<pat>`), with `requiresUserApproval: true`.
 
-**Prerequisites, checked first.** Before create asks anything, downloads a template or starts the Editor, it checks the machine. An active Unity license is always required: with none, create fails with code `LICENSE_CHOICE_REQUIRED`, exit `4`. While the project links to Unity Cloud (the default, `--bare` included), create also needs you signed in (it fails with `NOT_SIGNED_IN`, exit `3`), the Unity services reachable (`NETWORK_UNREACHABLE`, exit `7`), and, when you belong to several organizations with no default, a chosen one (`ORGANIZATION_CHOICE_REQUIRED`, exit `4`; pass `--cloud-org`). `--no-cloud` removes the Unity Cloud prerequisites. Under `--format json` or `ndjson`, each unmet prerequisite is a `notifications` entry (`AUTH_REQUIRED`, `LICENSE_CHOICE_REQUIRED`, `ORGANIZATION_CHOICE_REQUIRED`, `NETWORK_UNREACHABLE`) whose `remediation.command` fixes it, with `requiresUserApproval: true`, so read them all before retrying. A state the CLI can't read (no licensing client running, for example) never blocks.
+**Prerequisites, checked first.** Before create asks anything, downloads a template or starts the Editor, it checks the machine. An active Unity license is always required: with none, create fails with code `LICENSE_CHOICE_REQUIRED`, exit `4`. A configured floating license server that reports healthy counts as one, since the Editor leases a seat from it when it starts. While the project links to Unity Cloud (the default, `--bare` included), create also needs you signed in (it fails with `NOT_SIGNED_IN`, exit `3`), the Unity services reachable (`NETWORK_UNREACHABLE`, exit `7`), and, when you belong to several organizations with no default, a chosen one (`ORGANIZATION_CHOICE_REQUIRED`, exit `4`; pass `--cloud-org`). `--no-cloud` removes the Unity Cloud prerequisites. Under `--format json` or `ndjson`, each unmet prerequisite is a `notifications` entry (`AUTH_REQUIRED`, `LICENSE_CHOICE_REQUIRED`, `ORGANIZATION_CHOICE_REQUIRED`, `NETWORK_UNREACHABLE`) whose `remediation.command` fixes it, with `requiresUserApproval: true`, so read them all before retrying. A state the CLI can't read (no licensing client running, for example) never blocks.
 
 **Install a missing Editor with `--install-editor`.** When the version create resolved isn't installed, `--install-editor` installs it, waits for the install to finish, then creates the project. `--module <id...>` adds modules to that install and `--accept-eula` accepts their license agreements, as on `unity install`. They apply only when the run installs the Editor: for an Editor that's already installed, add modules with `unity install-modules`; either one without `--install-editor` is a usage error, exit `2`. Name, location, Unity Cloud and source-control checks still run before the install, so a bad flag fails in seconds, not after the download. A failed install creates no project and fails as `unity install` would. The envelope's `data.editorInstalled` says whether this run installed the Editor. The install takes minutes, so an agent runs the command in the background and keeps working:
 
@@ -156,7 +158,7 @@ unity projects create MyGame --template /path/to/template.tgz
 unity projects create MyGame --install-editor --module android --accept-eula --no-cloud --format json
 ```
 
-**Newer release notice.** When create picked the version from the default or the newest installed Editor and a newer official release exists, the json or ndjson envelope carries an `ENGINE_UPDATE_AVAILABLE` notification: `data.engineVersion` is the version used, `data.latestVersion` the newer one, and `data.resolvedFrom` is `default` or `installed`. Its `remediation.command` is `unity install latest`, or `unity install latest --set-default` when the stored default held the run back. When the stored default held it back but the latest release is already installed, the message says so and the remediation is `unity editors default latest` alone. Both remediations have `requiresUserApproval: true`, so ask the user before running one. The check is best effort: with the release list unreachable there's no notice, and create carries on. There's none when `--editor-version` was passed.
+**Newer release notice.** When create picked the version from the default or the newest installed Editor and a newer official release exists, the json or ndjson envelope carries an `ENGINE_UPDATE_AVAILABLE` notification (a human or tsv run prints the same text as a warning on stderr, and `--quiet` drops it; `--format github` shows it as a `::warning::` annotation on stdout, which `--quiet` does not hide): `data.engineVersion` is the version used, `data.latestVersion` the newer one, and `data.resolvedFrom` is `default` or `installed`. Its `remediation.command` is `unity install latest`, or `unity install latest --set-default` when the stored default held the run back. When the stored default held it back but the latest release is already installed, the message says so and the remediation is `unity editors default latest` alone. Both remediations have `requiresUserApproval: true`, so ask the user before running one. The check is best effort: with the release list unreachable there's no notice, and create carries on. There's none when `--editor-version` was passed.
 
 **Cloud linking during creation:**
 
@@ -343,8 +345,10 @@ refused with `VCS_UVCS_REVIEW_CM_UNQUOTABLE` (exit 2), naming the option.
 things.**
 `unity auth login` is all you have to do; the short-lived gateway token these commands
 authenticate with is obtained for you. `NOT_SIGNED_IN` and `SESSION_EXPIRED` (both exit 3) mean
-sign in again. `UVCS_TOKEN_UNAVAILABLE` (exit 6) means that token could not be obtained at all —
-a connectivity or service problem, not a credential one, so re-running sign-in will not help.
+sign in again. `NETWORK_UNREACHABLE` (exit 7) means the token request got no answer (a dead
+proxy, a refused connection, a timeout): retry when the network is back. `UVCS_TOKEN_UNAVAILABLE`
+(exit 6) means the service answered but no token came of it, a service problem, not a credential
+one, so re-running sign-in will not help.
 `VCS_UVCS_REVIEW_REQUIRE_AUTH` (exit 3) is the reviews service itself refusing a credential the
 CLI did obtain. Do not treat them as one condition: only the first two are worth a login retry.
 
@@ -618,11 +622,15 @@ unity projects audit --report ./Library/projectauditor-report-autosave.projectau
 
 # The Editor that has a given project open, with a longer wait for the install
 unity projects audit --project-path ./MyGame --timeout 3600 --json
+
+# Unity 6.4: move rules 3.x down to a version its Project Auditor can load, without asking
+unity projects audit --yes
 ```
 
 - **Packages first.** In Unity 6.0 to 6.3 Project Auditor is the `com.unity.project-auditor` package; in later Editors it is built in. The command adds or updates that package (when needed) and `com.unity.project-auditor-rules` to the newest versions the Editor supports, then waits for the Editor to reload. A package that is embedded, local or from git is left alone. When the registry can't be read it warns and lets the Package Manager pick a version.
+- **Rules on Unity 6.4.** The Project Auditor built into Editors before Unity 6000.5 can't load `com.unity.project-auditor-rules` 3.0.0 or later. There the command installs the newest rules below 3.0.0 (2.0.0 when the registry can't be read). Rules 3.0.0 or later already installed from the registry are moved down only after the user agrees at a prompt, or with `--yes`; a run that can't ask (`--non-interactive`, no terminal, CI, json or ndjson) and a run where the user says no change nothing and fail with `PROJECTS_AUDIT_RULES_INCOMPATIBLE`. Embedded, local or git rules are left alone with a warning that they won't load in this Editor.
 - **The window.** It opens and focuses the Project Auditor window on the workflow's page. When the page can't be reached without a report, the window still opens and the result carries a `note` saying why: `{code, detail}` with code `pageUnavailable`, `viewUnavailable` or `failed` (`detail` holds the Editor's message).
-- **Exit codes.** `0` once the window is open. `2` for a bad option or a `--report` file that doesn't exist (`PROJECTS_AUDIT_REPORT_NOT_FOUND`). `10` when Project Auditor did not load within `--timeout` seconds (default 1800, `PROJECTS_AUDIT_TIMED_OUT`). `6` for an Editor older than Unity 6 (`PROJECTS_AUDIT_EDITOR_TOO_OLD`), a failed install (`PROJECTS_AUDIT_INSTALL_FAILED`), scripts that don't compile (`PROJECTS_AUDIT_COMPILE_FAILED`), Project Auditor not loading (`PROJECTS_AUDIT_NOT_LOADED`) or a step the Editor could not run (`PROJECTS_AUDIT_SCRIPT_FAILED`). No running Editor gives the same error as the other commands that drive the Editor through Pipeline.
+- **Exit codes.** `0` once the window is open. `2` for a bad option, a `--report` file that doesn't exist (`PROJECTS_AUDIT_REPORT_NOT_FOUND`), or rules 3.0.0 or later on a Unity 6.4 Editor when the run can't ask and has no `--yes` (`PROJECTS_AUDIT_RULES_INCOMPATIBLE`). `10` when Project Auditor did not load within `--timeout` seconds (default 1800, `PROJECTS_AUDIT_TIMED_OUT`). `6` for an Editor older than Unity 6 (`PROJECTS_AUDIT_EDITOR_TOO_OLD`), a failed install (`PROJECTS_AUDIT_INSTALL_FAILED`), a rules downgrade the user declined (`PROJECTS_AUDIT_RULES_INCOMPATIBLE`), scripts that don't compile (`PROJECTS_AUDIT_COMPILE_FAILED`), Project Auditor not loading (`PROJECTS_AUDIT_NOT_LOADED`) or a step the Editor could not run (`PROJECTS_AUDIT_SCRIPT_FAILED`). No running Editor gives the same error as the other commands that drive the Editor through Pipeline.
 - **`--json` data:** `unityVersion`, `projectPath`, `projectAuditor` (`builtIn`, `assembly`, `packageVersion`, `rulesVersion`), `packagesAdded`, `workflow`, `reportPath` (`null` without `--report`) and `window` (`windowAssembly`, `reportLoaded` (`null` when Project Auditor can't tell), `reportIssue`, `navigated`, `note`). A report the window would refuse is not handed to it, so no dialog opens: `reportIssue` says why (`incompatible` for another Project Auditor version or an unreadable file, `empty`, `otherProject`) and `warnings` carries the same sentence the human output prints.
 
 #### projects export / import
@@ -703,6 +711,8 @@ unity projects unlink cloud /path/to/MyProject --cascade-vcs --unlink-workspace
 unity projects link vcs /path/to/MyProject \
   --vcs github --git-namespace my-org --git-repo my-game --git-token-from-stdin
 # Attach to an ALREADY-EXISTING remote instead of creating one — pass its URL
+# (with a URL only --git-token, --git-token-from-stdin, --git-lfs and --no-initial-commit apply;
+# every other provider flag is refused, exit 2)
 unity projects link vcs /path/to/MyProject https://github.com/my-org/my-game.git
 # Undo a half-finished link instead of resuming it
 unity projects link vcs /path/to/MyProject --rollback
@@ -735,7 +745,7 @@ With piped or redirected stdout and no `--format` (so `tsv`), `link cloud` and `
 
 **A link that failed part-way is resumed by default; `--rollback` unwinds it instead.** `--delete-remote` extends a rollback to the repository the command created, and only when that repository still has no commits — so a rollback can never discard work somebody has already pushed. It does nothing without `--rollback`. The CLI can't tell a repository the link created from one you created yourself and attached, so the delete is always confirmed: on a terminal it asks (default no), and where it can't ask (a machine format, `--non-interactive`, no terminal on stdin, CI) `--delete-remote` without `--yes` fails with `LINK_VCS_DELETE_REMOTE_REQUIRES_YES` (exit `2`) before anything is read or detached. `--yes` deletes without asking.
 
-The `[url]` second operand attaches to a remote that already exists, instead of creating one — the one thing the flag form of `link vcs` cannot do. It is mutually exclusive with `--vcs`, `--git-namespace`, `--git-repo`, `--git-visibility`, `--git-default-branch`, `--git-remote-protocol`, `--git-description`, `--cloud-org`, `--cloud-project`, and `--coppa` (all meaningless without a repository to create — the URL's own scheme already says which transport to use). `--git-token[-stdin]`, `--no-initial-commit`, and `--git-lfs` still apply, and the same ambient-auth / Tier A rules as `projects clone [url]` govern whether the push uses a supplied token or the machine's own git auth.
+The `[url]` second operand attaches to a remote that already exists, instead of creating one — the one thing the flag form of `link vcs` cannot do. It is mutually exclusive with `--vcs`, `--git-namespace`, `--git-repo`, `--git-visibility`, `--git-default-branch`, `--git-remote-protocol`, `--git-description`, `--vcs-region`, `--cloud-org`, `--cloud-project`, and `--coppa` (all meaningless without a repository to create — the URL's own scheme already says which transport to use). `--git-token[-stdin]`, `--no-initial-commit`, and `--git-lfs` still apply, and the same ambient-auth / Tier A rules as `projects clone [url]` govern whether the push uses a supplied token or the machine's own git auth.
 
 ### Assets: inspect or export a `.unitypackage`
 
@@ -745,7 +755,7 @@ unity assets inspect ./MyPackage.unitypackage
 unity assets inspect ./MyPackage.unitypackage --format json
 ```
 
-Works offline, with no Editor installed and no open project. The archive is streamed rather than read into memory, so a multi-gigabyte package is inspected in constant memory. `--format json` / `tsv` / `ndjson` carry the raw byte size and a boolean preview flag for scripts; the human table shows readable sizes and ends with a summary of entry count and total size. A missing file fails with `ASSET_PACKAGE_NOT_FOUND` (exit 6).
+Works offline, with no Editor installed and no open project. The archive is streamed rather than read into memory, so a multi-gigabyte package is inspected in constant memory. `--format json` / `tsv` / `ndjson` carry the raw byte size and a boolean preview flag for scripts; the human table shows readable sizes and ends with a summary of entry count and total size. A missing file fails with `ASSET_PACKAGE_NOT_FOUND` (exit 11).
 
 `--format json` / `ndjson` also carry `signed`: `true` when the package holds a signature (its first archive entry is the attestation a signed export writes), and the human output ends with a `Signed:` line. The CLI only checks that a signature is there; it does not verify it, so `signed: true` does not prove who published the package or that it was not changed. `--format tsv` is unchanged.
 
@@ -944,7 +954,7 @@ unity templates pack ./MyProject --output ./my-template.tgz --overwrite --json
 **`templates pack` key notes:**
 - `--output <file>` is a **file path**, not a directory, and is required
 - `--name` and `--display-name` are required; on a TTY they're prompted for when omitted, so pass both in CI
-- `--version` is the template's own version
+- `--version` is the template's own version and must be a valid semantic version (`1.0.0`, not `01.0.0` or `1.0`); an invalid one is rejected with exit 2
 - The output path may not be **inside** the project being packed; that's rejected, so the archive can't include itself
 - An existing output file is an error unless `--overwrite` is passed
 - `--keep-embedded-packages` and `--keep-project-settings` retain content that is otherwise stripped
@@ -964,7 +974,7 @@ unity templates delete com.myorg.template.mytemplate --editor-version 6000.0.47f
 **`templates delete` key notes:**
 - Only user-generated templates (created via Hub UI or `templates create`) can be deleted
 - Attempting to delete a built-in Unity template exits with a descriptive error (exit 6)
-- Attempting to delete a template that doesn't exist exits with a descriptive error (exit 6)
+- Attempting to delete a template that doesn't exist exits with a descriptive error (exit 11)
 - In interactive mode, prompts for confirmation before deleting; use `--yes` to skip
 - On success, the template no longer appears in `unity templates --editor-version <v> --custom`
 
@@ -1014,7 +1024,7 @@ unity templates edit com.myorg.template.mytemplate --editor-version 6000.0.47f1 
 
 **`templates edit` key notes:**
 - Only works on user-generated (custom) templates; built-in templates cannot be edited
-- Use `--editor` to specify which editor version's template list to search, or omit to use the stored default
+- Use `--editor-version` to specify which editor version's template list to search, or omit to use the stored default
 - `--preview-image <path>` resolves to an absolute path before passing to the service
 - `--remove-preview-image` is only applied when no valid `--preview-image` path is given; if both are passed with a valid image path, the new image wins and `--remove-preview-image` is ignored
 - On success (human format), prints the updated template's display name
