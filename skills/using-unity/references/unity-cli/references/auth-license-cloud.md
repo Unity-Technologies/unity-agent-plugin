@@ -83,23 +83,6 @@ Three behaviors worth knowing before scripting these:
 
 `unity auth default` resolves the project from `--project-path`, then `UNITY_PROJECT_PATH`, then the current directory, and errors if that path isn't a Unity project. Passing both an account and `--clear` is rejected.
 
-#### Access tokens for scripts and other tools
-
-`unity auth token` prints an access token from the CLI's sign-in, so a script, `curl` or another Unity tool can call Unity services as the signed-in user or service account without running its own sign-in. With `--format human` stdout holds the token and nothing else (`--quiet` keeps it), so capture it with that flag. Piped, the CLI defaults to `--format tsv`, which prints a `key`/`value` table of the same data as `--json` (`accessToken`, `expiresAt`, `authMode`), so a bare `$(unity auth token)` captures the table.
-
-```bash
-TOKEN=$(unity auth token --format human)
-curl -H "Authorization: Bearer $TOKEN" ...
-
-# The token, its expiry (ISO 8601) and the auth mode, in the envelope
-unity auth token --json
-```
-
-- **OAuth sign-in:** an expired access token is refreshed before it prints. When the session can't be refreshed, nothing prints and the command exits `3` with `NOT_SIGNED_IN` or `SESSION_EXPIRED`.
-- **Service account** (`UNITY_SERVICE_ACCOUNT_ID` / `UNITY_SERVICE_ACCOUNT_SECRET`, or `unity auth login --client-id`): prints the bearer Unity's token exchange mints for those credentials, scoped to the project ID in `UNITY_CLOUD_PROJECT` (an ID, not a name). With no project set it exits `2` (`AUTH_TOKEN_PROJECT_REQUIRED`), and with a value that is not an ID `AUTH_TOKEN_PROJECT_INVALID`, both without calling Unity. Rejected credentials exit `3` (`AUTH_TOKEN_SERVICE_ACCOUNT_REJECTED`); any other mint failure exits `6`.
-- **`--audience` and `--scope` are refused** (exit `2`, `AUTH_TOKEN_NARROWING_UNSUPPORTED`) until Unity's token service can mint a narrowed token, rather than handing out a broader one than asked for.
-- The token is short-lived: fetch it again rather than storing it. The CLI never writes it to its logs; keep it out of yours.
-
 #### Start the sign-in service for a plugin
 
 `unity auth broker ensure` makes sure the CLI's sign-in service (the auth broker) is running, starting it when nothing answers. It then connects as a sign-in would, so exit `0` means the CLI would use that service, not only that something answers. A plugin that reads the signed-in session through the broker runs it before it needs a token. It reads no credential and needs no sign-in.
@@ -180,6 +163,10 @@ unity license return --yes
 unity license servers      # the configured floating license server(s)
 unity license server status    # reachability + available seats
 unity license server health    # the server's own health report (GET /v1/status)
+sudo unity license server set https://licensing.example.com:8080   # save the server for every user (admin)
+sudo unity license server disable   # turn floating off, keep the server (admin)
+sudo unity license server enable    # turn it back on (admin)
+sudo unity license server enable --work-offline   # let users borrow a license to work offline (admin)
 ```
 
 `list` columns: product, license type (`Floating` / `Assigned` / `ULF`), organization, and expiry. `status` prints a one-glance summary — the active license(s) and whether you're signed in — and exits non-zero (`4`) when no license is active, so it works as a scriptable health check. The first licensing command downloads the Unity licensing client on demand; as of `0.1.0-beta.8`, if the client is unavailable `list` reports a clear error and exits non-zero (matching `status`), rather than printing an empty list.
@@ -232,6 +219,12 @@ unity license return --yes --non-interactive
 `unity license servers` shows the configured floating license server (from the `licensingServiceBaseUrl` machine setting; a pure settings read, no client download). `unity license server status` contacts that server and reports reachability plus available seats — exit `4` when no server is configured, `6` when configured but unreachable. When the licensing client cannot read the seats (it can't with nobody signed in) but the server answers its `/v1/status` as healthy, `server status` still reports it reachable and exits `0`, says seat usage is not available, and adds `seatsUnavailable: true` to the JSON.
 
 `unity license server health` asks the configured server directly for its health on its anonymous `/v1/status` endpoint, through the CLI's own proxy settings; it does not need the licensing client or a sign-in. It reports the server's `status` (`Healthy`, `Degraded` or `Unhealthy`) and `version`, plus `reachable`, `healthy` and `httpStatus` in `--format json` / `ndjson`. Exit `0` when the server is Healthy or Degraded, `4` when no server is configured, and `6` when it is unreachable, Unhealthy, or answers without a status (for example a proxy error page). A non-zero run writes `success: false` and keeps the report in `data`, with `LICENSE_SERVER_NOT_CONFIGURED`, `LICENSE_SERVER_UNREACHABLE` or `LICENSE_SERVER_UNHEALTHY`.
+
+`unity license server set <url>` saves the floating license server in the machine-wide `services-config.json`, so nobody edits the file by hand. `unity license server disable` renames the floating keys to the spelling Unity Hub's Disable writes (`licensing____ServiceBaseUrl` and so on), keeping their values, and `unity license server enable` renames them back; each succeeds without writing when there is nothing to change, and fails with `LICENSE_SERVER_NOT_CONFIGURED` (exit `4`) when the file has no floating key at all. All three apply to every user, so they need administrator rights: `sudo` on macOS and Linux, an elevated terminal on Windows; otherwise they fail with `ELEVATION_REQUIRED` (exit `6`) and change nothing. For `set`, the URL must be `http` or `https` with a host and no user name, password, query or fragment (`LICENSE_SERVER_URL_INVALID`, exit `2`); it asks the server's `/v1/status` first and refuses an unreachable or unhealthy one (`LICENSE_SERVER_UNREACHABLE` / `LICENSE_SERVER_UNHEALTHY`, exit `6`), and `--force` skips that check for a machine set up offline. `set` also turns a disabled file back on and adds `enableEntitlementLicensing: true` when the file has neither spelling of it. The commands edit the file in place, as an administrator's editor would: every other key keeps its value and order, and the file keeps its owner and permissions; a missing file or folder is created with the system defaults. When users without administrator rights can still change the machine-wide file (it, or a folder above it, is theirs or open to them), the commands warn after writing it and change no permissions. They refuse a file they can't update safely (`LICENSE_CONFIG_INVALID`: a link, a file with more than one name, a file over 1 MiB, not one UTF-8 JSON object, a repeated key, a number the rewrite would round), and on Windows a `Unity` or `Unity\config` folder that standard users can replace (`LICENSE_CONFIG_UNTRUSTED`). With `CONFIG_PATH` set they write that folder instead, with no administrator check. `--format json` returns `configFile` and `server`. The Unity Licensing Client reads the file only when it starts, so after a command that changed the file, close Unity Hub and all Unity Editors to apply it; the commands say so (a `warnings` entry in `--format json`, stderr in `--format tsv`), and say nothing when they changed nothing. `unity license status`, `server status`, `servers`, `health` and the commands' `server` field show a URL's user name and password as `[redacted]`. When turning floating on, a key present in both its live and disabled spelling keeps its live value. `unity license server status` and `unity license servers` report a disabled server with `disabled: true` and point at `enable`.
+
+Work offline (floating license borrowing): `--work-offline` on `set` or `enable` writes `hubEnableWorkOffline: true`, which shows Unity Hub's Work offline button, and warns that the license server must also allow borrowing (`allowBorrow` in its own configuration, which the CLI can't see); `--no-work-offline` writes `hubEnableWorkOffline: false`, which also overrides a `true` the Hub cached from its cloud configuration. Each succeeds without writing when the file is already that way, `set` and `enable` without one never touch the key, and `disable` leaves it alone. `unity license server status` adds `workOffline: true` and a line when it is on.
+
+On Windows, a machine-wide `services-config.json` that users who aren't administrators can change is still read, as the Licensing Client and the Editor read it.
 
 ---
 

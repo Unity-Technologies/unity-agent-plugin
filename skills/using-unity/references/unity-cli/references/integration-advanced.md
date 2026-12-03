@@ -27,11 +27,12 @@ environment variables, exit codes, and common workflows. All global flags (`--fo
 `unity command` (and its subcommands), `unity job`, and `unity mcp` share one target resolver, which reads its selectors in this order:
 
 1. `--runtime <pattern>`, then `--runtime-path <path>` — these target a running **Unity Player build**, not an Editor, and are read **before** `--project-path`. Supply a runtime selector and `--project-path` together and the runtime wins, so pass only the one you mean.
-2. `--port <number>`, `--pid <number>`, `--instance <name>` — pin one running Editor: the port its Pipeline server listens on, its process id, or its Multiplayer Play Mode instance name or `vpId`. Every pin you pass, and `--project-path` beside them, must match the same Editor. A pin skips steps 3 and 4 below, so it reaches a clone while its main Editor is open. A pin that matches no running Editor fails with `EDITOR_NOT_RUNNING` (exit 12), lists the running Editors with their port and pid, and carries them as `data.candidates`. A pin beside `--runtime` or `--runtime-path` is a usage error (exit 2). With a pin, `UNITY_PROJECT_PATH` is ignored.
+2. `--port <number>`, `--pid <number>`, `--instance <name>` — pin one running Editor: the port its Pipeline server listens on, its process id, or its Multiplayer Play Mode instance name or `vpId`. Every pin you pass must match the same Editor; `--project-path` beside them limits the match to that project's Editor and its MPPM players. Without `--project-path`, `--instance` searches every running Editor, since another Editor may share the name; so do `--port` and `--pid` outside the Editor's project folder. On Unity 6 (6000.x) Editors that is a scan of every process, a second or more on each call, while Unity 7 Editors answer `--port` and `--pid` without a scan. A pin skips steps 3 and 4 below, so it reaches a clone while its main Editor is open. A pin that matches no running Editor fails with `EDITOR_NOT_RUNNING` (exit 12), lists the running Editors with their port and pid, and carries them as `data.candidates`. A pin beside `--runtime` or `--runtime-path` is a usage error (exit 2). With a pin, `UNITY_PROJECT_PATH` is ignored.
 3. `--project-path <path>` — the Editor selector. With the flag absent, `UNITY_PROJECT_PATH` stands in for it.
 4. Otherwise, the running Editor whose project directory **contains the current working directory**. With a project nested inside another, the deepest match wins.
+5. Otherwise, outside any project, the project the last successful call from this working directory reached, while its Editor is running. The CLI records only that project path, in `cli-editor-targets.json` in its app-data folder, and reads the port and token from the project's descriptor each time. A `--port` or `--pid` pin without `--project-path` also looks in that project and its MPPM clones before searching. An entry whose Editor has closed is dropped, and the CLI falls back to searching every running Editor.
 
-**Pass `--project-path` whenever more than one Editor may be running.** Relying on step 4 means the target depends on the shell's cwd, which is rarely what an agent intends and is invisible in the command it ran. An agent working in its own worktree can instead prefix each call with `UNITY_PROJECT_PATH=<that worktree's full project path>`. An `export` only lasts as long as the shell, and most agent tools start a fresh shell for each command. `unity status` and `unity recompile` honor the variable too.
+**Pass `--project-path` on every call.** It is the fastest and least ambiguous selector; the pins are a convenience for when the user names one. Relying on step 4 means the target depends on the shell's cwd, which is rarely what an agent intends and is invisible in the command it ran. An agent working in its own worktree can instead prefix each call with `UNITY_PROJECT_PATH=<that worktree's full project path>`. An `export` only lasts as long as the shell, and most agent tools start a fresh shell for each command. `unity status` and `unity recompile` honor the variable too.
 
 > `unity pipeline install` and `unity pipeline upgrade` take `--project-path` too, but they do **not** use this resolver — they pick among the editors that actually need the operation, showing an interactive selector on a terminal and a different, candidate-listing error without `data.candidates` otherwise. Everything below describes the shared resolver only.
 
@@ -80,7 +81,7 @@ All four are present only when the installed `com.unity.pipeline` publishes them
 
 **The resolver does not treat a clone as a separate candidate.** Step 4 above collapses a project's own clones into its main Editor, so a project running virtual players resolves the way it did before MPPM was visible rather than failing `AMBIGUOUS_EDITOR`. Two consequences worth knowing:
 
-- To drive a specific player, pass `--instance <instanceName>` (or its `vpId`), as in `unity command editor status --instance "Player 2"`. Passing its clone directory to `--project-path` works too: take `projectPath` for the row whose `instanceName` is that player. Both bypass the collapse.
+- To drive a specific player, pass its clone directory to `--project-path`: take `projectPath` for the row whose `instanceName` is that player. Naming the main project and the player works too, with no scan: `unity command editor status --project-path /path/to/MyProject --instance "Player 2"`. Both bypass the collapse.
 - A clone whose main Editor is **not** reachable is still offered as a candidate, since it is then the only way to reach that project.
 
 ### MCP — Model Context Protocol server (AI agent integration)
@@ -306,8 +307,8 @@ unity skill install cursor --local
 
 # Install only the named skills (repeat --skill, or give a comma list)
 unity skill install cursor --skill new-unity-project
-unity skill install cursor --skill ui --skill localization
-unity skill install cursor --skill ui,localization
+unity skill install cursor --skill create-ui --skill localize-unity-project
+unity skill install cursor --skill create-ui,localize-unity-project
 
 # Overwrite an existing install without prompting; preview without writing
 unity skill install claude-code --yes
@@ -315,6 +316,8 @@ unity skill install codex --dry-run
 ```
 
 A default `unity skill install <client>` writes every Unity skill side by side: `unity-cli` (these docs), `new-unity-project` (a guided flow from an idea to a running project, for clients that read only skills) and the other skills pinned from the Unity-Technologies/skills repository. `--skill <name>` limits the run to the skills it names. It repeats and takes a comma list, skips the project-package and plugin skills, and rejects a name that is neither embedded nor pinned with exit `2`, listing the names it knows. All of them are tracked, listed by `unity skills`, and re-rendered by `unity skill refresh`, which also moves repo skills to the commit a newer CLI pins. `unity skill install --list` shows the pinned commit and reports each client's status per skill (a `skills` array under `--format json`).
+
+Some skills were retired or renamed: `ui`, `ui-imgui`, `ui-ugui` and `ui-uitk` are replaced by `create-ui`, `2d-pixel-perfect` is `configure-2d-pixel-perfect`, `asset-transformer-toolkit` is `import-and-optimize-cad-models`, and `audio-setup-mixers` is `route-audio-to-mixer-groups`. `--skill` with a retired name exits with an error listing the current names. A retired skill that is still installed shows as not downloaded in `unity skill refresh`: run `unity skill uninstall <name>` and install its replacement.
 
 - **The source is fixed.** The repository and the download address are compiled into the CLI, and no flag, setting or environment variable points it elsewhere. A skill whose content doesn't match the pin, or an archive with an unsafe or oversized entry, fails the run with nothing written.
 - **Offline.** When the download fails, the run installs the two embedded skills (`unity-cli` and `new-unity-project`), warns with the names of the pinned skills it couldn't install, and still exits `0`. Run it again once the machine is online.
@@ -341,7 +344,7 @@ unity skill refresh --yes
 unity skill refresh --dry-run
 ```
 
-Every install is tracked, so `unity skill refresh` re-renders all of them at once and drops tracking for any whose location has since disappeared. **Run it after `unity self-update`** — the embedded skill ships with the binary, so an updated CLI leaves previously-installed copies stale until they're refreshed. For one client, without prompting, `unity skill sync <client>` does the same and is what the agent plugin runs.
+Every install is tracked, so `unity skill refresh` re-renders all of them at once and drops tracking for any whose location has since disappeared. It also installs the `unity-pipeline` skill for each client with a global `unity-cli` copy that never had it, unless you disabled it. **Run it after `unity self-update`** — the embedded skill ships with the binary, so an updated CLI leaves previously-installed copies stale until they're refreshed. For one client, without prompting, `unity skill sync <client>` does the same and is what the agent plugin runs.
 
 Two safety behaviors: writing through a symlink is refused rather than followed, and `--local` from your home directory warns first, since for most clients that either duplicates the global install or writes somewhere the client never reads.
 
@@ -355,20 +358,24 @@ If you last installed the Codex skill with an older CLI, `unity skill refresh` m
 unity skill sync                       # the client of the agent running the command
 unity skill sync claude-code           # name the client
 unity skill sync opencode --format json
-unity skill sync --hook                # a session-start hook document; always exits 0
+unity skill sync --hook                # only inside a session-start hook; always exits 0
 unity skill sync --dry-run             # which skills would change, nothing written
 ```
 
 - **It only touches copies it manages.** A copy you edited, a disabled skill, and a skill a client plugin already ships are left alone, exactly as a non-interactive `unity skill install` leaves them. There is no `--yes` or `--force`.
 - **It is cheap when nothing changed.** After a run that reached the pinned repository, it records this CLI's version and pin for the client. Until either changes, later runs answer from that record with no download. A run after `unity self-update` or a new pin syncs again. An offline run installs what it can and tries again next time.
 - **The client.** With none named, it reads the agent from its environment: Claude Code, GitHub Copilot (the `vscode` client), Codex, Grok, OpenCode, Cursor, Windsurf, Cline, Antigravity and Qwen Code. When it can't tell, it exits `2` asking for a client name (`--hook` prints that as context and exits `0`).
-- **Output.** `--format json` writes `data` with `client`, `changed` (the skill names it installed or updated), `upToDate`, `offline`, `dryRun` and `message`, the one line an agent should read, or `null`. `--hook` prints nothing when nothing changed, else a JSON document with that line under `additionalContext` and `hookSpecificOutput.additionalContext` (`hookEventName` `SessionStart`), the shapes Claude Code, VS Code and the GitHub Copilot CLI read. A failure under `--hook` becomes one line of context, never a failed session start.
+- **`--hook` is for hooks.** It installs exactly what a plain `unity skill sync` installs, then prints the hook document. Inside Claude Code, a run outside a real hook (an agent's own shell, which has no `CLAUDE_PROJECT_DIR`) installs nothing and prints a line naming `unity skill sync --dry-run` instead. To see what a sync would change, use `--dry-run`.
+- **A global copy hides the project's own.** Claude Code loads a skill from `~/.claude/skills` instead of a project skill of the same name. When a global copy the CLI manages hides one in the current project's `.claude/skills`, the sync warns and names `unity skill disable <skill> --client claude-code`. `--format json` lists those names in `shadowedProjectSkills`, and `unity skill install --list` notes them too.
+- **Output.** `--format json` writes `data` with `client`, `changed` (the skill names it installed or updated), `upToDate`, `offline`, `dryRun`, `shadowedProjectSkills` and `message`, the one line an agent should read, or `null`. `--hook` prints nothing when nothing changed, else a JSON document with that line under `additionalContext` and `hookSpecificOutput.additionalContext` (`hookEventName` `SessionStart`), the shapes Claude Code, VS Code and the GitHub Copilot CLI read. A failure under `--hook` becomes one line of context, never a failed session start.
 
 When an agent without the plugin's hook runs `unity` and the Unity skills it installed are older than this CLI's pin, the CLI says so once a day, naming `unity skill sync <client>` (an `AGENT_SKILLS_OUTDATED` entry in the envelope's `notifications` under `--format json`, with `remediation.requiresUserApproval: false`, since the sync never overwrites an edited copy). `UNITY_NO_AGENT_HINTS` turns it off with the other agent tips.
 
+When an agent runs `unity command` without the `unity-pipeline` skill, the CLI names it once a day, after a failed run too: `unity skill install <client> --skill unity-pipeline` (an `AGENT_PIPELINE_SKILL_MISSING` entry under `--format json`, with `remediation.requiresUserApproval: true`). A person running `unity command` in a terminal gets the same tip once a day on stderr, never in CI or under `--quiet`, `--format json` or `ndjson`.
+
 #### skill show — read the skill without installing it
 
-`unity skill show` prints the embedded skill straight to stdout — no prompt, no file written, no network call — for a client (or an agent already reading this skill) that only wants the content, not a filesystem write it may not be permitted to make.
+`unity skill show` prints a skill straight to stdout without installing it, for a client (or an agent already reading this skill) that only wants the content, not a filesystem write it may not be permitted to make.
 
 ```bash
 # The skill's main file (default)
@@ -380,14 +387,15 @@ unity skill show --list
 # Show one specific file from that list
 unity skill show --path references/auth-license-cloud.md
 
-# Another embedded skill (unity-cli is the default; new-unity-project is the other)
+# Another skill: any skill install or sync would write (unity-cli is the default)
 unity skill show --skill new-unity-project
+unity skill show --skill unity-pipeline --list
 
 # Machine-readable — { path, content, files }; path/content are null for --list
 unity skill show --format json
 ```
 
-An unrecognized `--path` fails with a usage error (exit 2) naming the available paths. An unknown `--skill` fails the same way, naming the embedded skills.
+`unity-cli` and `new-unity-project` are embedded in the binary: showing them needs no network. Any other skill is read from the pinned Unity-Technologies/skills commit and checked against the pin, as an install reads it, but written nowhere; offline, that fails with exit 1. An unrecognized `--path` fails with a usage error (exit 2) naming the available paths. An unknown `--skill` fails the same way, naming every skill there is.
 
 #### skills / disable / enable — turn one skill off without uninstalling it
 
@@ -409,6 +417,8 @@ unity skill disable unity-cli --dry-run
 unity skill enable unity-cli
 ```
 
+Each row also names its `version`: the Unity-Technologies/skills commit it was installed from, or the CLI version that wrote it, since the CLI embeds `unity-cli` and `new-unity-project`. `modified` is `true` when its files changed since the CLI wrote them, and `null` when that can't be told (an old record, or a disabled skill). `current` says whether the copy matches what this CLI installs now, and `behind` estimates how many CLI releases it trails; both are `null` when that can't be told, and `behind` is `null` for a repo skill that is behind. The human listing shortens a commit to 12 characters, shows `<version> → <newer>` for a copy that is behind, and marks an edited copy. To bring copies up to date, run `unity skill install <client>`.
+
 Disabling renames the skill's main file to `SKILL.md.disabled` and records the choice. Every supported client discovers a skill by finding that main file under its usual name in its directory, so that one rename is what stops it loading — on all of them, identically. The rest of the tree stays where it is, which makes enabling a rename back rather than a reinstall.
 
 `unity skill refresh` skips a disabled skill and keeps tracking it, so a refresh never silently switches one back on. `unity skill install <client>` does re-enable it, and says so — installing is an explicit request to have the skill active.
@@ -416,6 +426,26 @@ Disabling renames the skill's main file to `SKILL.md.disabled` and records the c
 `unity skill install --list` reports a disabled install as `disabled` rather than `installed`, and `unity skills` is the only view that also covers package- and plugin-provided skills.
 
 An unknown skill name fails with a usage error (exit 2) listing the names that *are* installed. A skill still installed in the pre-2026 single-file layout is skipped with a pointer to `unity skill refresh`, which migrates it to a directory first.
+
+#### skill uninstall: remove skills the CLI installed
+
+`unity skill uninstall` deletes skill copies this CLI wrote, and their tracking. Run it only when the user asks to remove skills.
+
+```bash
+# One skill, everywhere it is installed, or for one client
+unity skill uninstall unity-pipeline
+unity skill uninstall unity-cli --client claude-code
+
+# Every skill the CLI installed; preview first
+unity skill uninstall --all --dry-run
+unity skill uninstall --all
+```
+
+- **It deletes only what it wrote.** It removes the files the install recorded, then each folder that leaves empty. A file you added stays, with its folder, and a warning names it.
+- **An edited copy stays.** A copy that changed since the CLI wrote it is kept (`kept-edited`), and so is an old install the CLI recorded no checksum for. `--force` removes it anyway: use it only after the user agrees.
+- **Local copies stay with their project.** A `--local` copy is in reach only from inside the project that holds it, subfolders included, whether you name the skill or pass `--all`. Run from a parent folder or another repository, the command never deletes a project's `.claude/skills`, and a skill installed only there reports as not installed.
+- **It isn't permanent.** A later `unity skill install`, `refresh` or `sync` can add the skill back. To keep a skill off, use `unity skill disable`, which those commands respect.
+- **Output.** `--format json` writes one record per tracked copy with `skill`, `client`, `local`, `path` and `action` (`removed`, `would-remove`, `kept-edited` or `skipped`). Name a skill or pass `--all`, not both: anything else is a usage error (exit 2).
 
 ---
 
@@ -437,10 +467,12 @@ unity plugin install ugs
 
 # Remove a CLI-managed copy (never a PATH install the CLI didn't create; prompts unless -y/--yes)
 unity plugin remove plastic --yes
+unity plugin uninstall plastic --yes   # alias of `plugin remove`, CLI 1.1.0 and later
 
 # Update everything with a managed install to the newest compatible version
 unity plugin upgrade
 unity plugin upgrade plastic
+unity plugin update plastic       # alias of `plugin upgrade`, CLI 1.3.0 and later
 ```
 
 When a plugin ships an agent skill (the `ai` plugin's `unity-ai`), `plugin install` and `plugin upgrade` install it into every AI client that already has the Unity skill, from `unity skill install` or the Unity agent plugin. A client without it is left alone, and the command prints the `unity skill install <client>` hint instead. A skill already installed gets the `unity skill refresh` hint.
@@ -574,12 +606,18 @@ unity pipeline install --version 0.3.0-exp.1
 # Requires the package to be installed already.
 unity pipeline upgrade
 unity pipeline upgrade --project-path /path/to/MyProject
+unity pipeline upgrade --force          # upgrade on an Editor the package can't start on (see below)
+unity pipeline upgrade --no-skill       # leave the unity-pipeline agent skill as it is
 
 # List every version published to the Unity registry, newest first (marks the current latest)
 unity pipeline list-versions --format json
 ```
 
-`pipeline install` options: `--project-path <path>`, `--force`, `--version <version>`. The package is resolved from the Unity registry and written to `Packages/manifest.json`. Unlike `pipeline install --force` (which always rewrites to latest), `upgrade` compares the pinned version first.
+`pipeline install` options: `--project-path <path>`, `--force`, `--version <version>`, `--no-skill`. The package is resolved from the Unity registry and written to `Packages/manifest.json`. Unlike `pipeline install --force` (which always rewrites to latest), `upgrade` compares the pinned version first.
+
+After a successful run, `install` and `upgrade` also install or update the `unity-pipeline` agent skill, globally, for the agent running the command and for every client that already has a Unity skill. A copy you edited is kept. `--no-skill` skips this step.
+
+**Unity 6000.5.0 to 6000.5.2:** the package can't start its server on those Editors (fixed in 6000.5.3f1), so a project there never becomes drivable and `unity status` stays `STATUS_PIPELINE_LOAD_PENDING`. `pipeline install` and `pipeline upgrade` refuse before writing the manifest: exit `6`, error code `PIPELINE_EDITOR_UNSUPPORTED`, with `data.engineVersion`, `data.fixedIn` and `data.remediation` (`unity install latest`). Update the Editor, then run the command again. An install that would not write the manifest (already installed, no `--force`) is not refused, and an explicit `--version` below 0.9.0 is allowed. `--force` installs or upgrades anyway and prints the same facts as a warning; use it only when the Editor is about to be updated.
 
 When multiple Editors are running, `install` and `upgrade` consider only the editors that actually need the operation (`install` → editors without the package; `upgrade` → editors behind the registry's latest). If exactly one needs it, that editor is chosen automatically; if none do, the command reports there's nothing to do; if several do, an interactive terminal shows a selector while non-interactive contexts (machine output, non-TTY, or `--non-interactive`) error and list the projects so you can pass `--project-path`.
 
@@ -633,7 +671,7 @@ unity command script recompile_status --result-only
 | `unity command build run` | `--options '["Development","DetailedBuildReport"]'` | An array parameter takes a **JSON array string**, as does `--scenes '["Assets/Scenes/Main.unity"]'`. Names are `Development`, `AllowDebugging`, `ConnectWithProfiler`, `EnableHeadlessMode`, `SymlinkSources`, `BuildAdditionalStreamedScenes`, `CleanBuildCache`, `DetailedBuildReport` (case-insensitive). Any other name is a validation error. Supplying `--options` drops the default `DetailedBuildReport`, so list it if you want it. |
 | `unity command job wait` | `--condition '{"member":"…","op":"notEquals","value":…}'` | `op` is one of `equals` (the default), `notEquals`, `greaterThan`, `lessThan`, `contains` (string members only) or `changed` (no `value`). It is camelCase and case-sensitive: `not_equals` fails as an unknown op. |
 
-**A command is named by its group and its name.** `unity command editor status` runs the command `status` of the group `editor`, and `unity command editor.playmode start` the command `start` of the subgroup `editor.playmode`; listings show every command that way. A project whose `com.unity.pipeline` is from before command groups names the same commands with one flat word (`editor_status`, `editor_play`) and answers a full name Command Not Found. For a command the CLI knows the old name of, it retries under that name and warns once per run to run `unity pipeline upgrade`, so the full names work on both.
+**A command is named by its group and its name.** `unity command editor status` runs the command `status` of the group `editor`, and `unity command editor.playmode start` the command `start` of the subgroup `editor.playmode`; listings show every command that way. A project whose `com.unity.pipeline` is from before command groups names the same commands with one flat word (`editor_status`, `editor_play`) and answers a full name Command Not Found. For a command the CLI knows the old name of, it retries under that name and warns once per run to run `unity pipeline upgrade`, so the full names work on both. Typing an old flat name against a current package still works, but warns once per run, on stderr and in the `warnings` of a `json` or `ndjson` result, to use the full name instead; the flat names stop working in the next major version. `unity run --command` warns the same way.
 
 **A named command waits out a briefly unavailable Editor.** Right after `editor.playmode start`, or while scripts reload, the Editor declines commands for a few seconds. `unity command <name>` retries within its `--timeout` and runs the command once the Editor accepts it, so you don’t need a retry loop of your own. It resends only a command the Editor provably didn’t run: a busy rejection, or a refused connection while the Editor process is still running. A timeout or a dropped connection is never retried, because the command may already be running. If the Editor stays unavailable, the command fails with `EDITOR_NOT_READY` (exit 6), and the message says whether the Editor was busy or refusing connections.
 
@@ -646,7 +684,7 @@ unity command editor status --fields playMode,compiling
 unity command editor status --plain --fields playMode
 ```
 
-**`--caller [label]` and `--skill [name]` are analytics labels, not behavior.** `--caller` records what invoked the CLI and `--skill` records the agent skill driving the invocation; neither changes what the command does. A caller the CLI recognizes is recorded as given, anything else as `other`. They exist so an integration can identify itself — an agent running this skill has no reason to set them by hand. Both are sent to the Editor with the command, for its own analytics, never as arguments.
+**`--caller [label]` and `--skill [name]` are analytics labels, not behavior.** `--caller` records what invoked the CLI and `--skill` records the agent skill driving the invocation; neither changes what the command does. A caller the CLI recognizes, or a skill Unity publishes, is recorded as given, anything else as `other`. They exist so an integration can identify itself — an agent running this skill has no reason to set them by hand. Both are sent to the Editor with the command, for its own analytics, never as arguments.
 
 #### Querying the command list
 
@@ -706,7 +744,7 @@ Two traps worth knowing:
 
 #### commands — the CLI's own command tree, as JSON
 
-**Not to be confused with `unity command` above** — `unity command` (singular) lists the *connected Editor's* Pipeline commands; `unity commands` (plural) lists *this CLI binary's own* commands, subcommands, arguments, and flags. Use it instead of parsing `--help` output when you need to introspect what the `unity` binary itself can do:
+**Not to be confused with `unity command` above** — `unity command` (singular) lists the *connected Editor's* Pipeline commands; `unity commands` (plural) lists *this CLI binary's own* commands, subcommands, arguments, and flags, plus the commands an installed plugin adds to them. Use it instead of parsing `--help` output when you need to introspect what the `unity` binary itself can do:
 
 ```bash
 # The full command tree, machine-readable
@@ -716,11 +754,13 @@ unity commands --format json
 unity commands
 ```
 
-Each node in `data.commands` carries `name`, `aliases`, `description`, `arguments` (positional, with `required`/`variadic`), `options` (this command's own flags: `long`/`short`/`valuePlaceholder`/`default`/`description`), `globalOptions` (same shape — flags inherited from every ancestor, so `--format`/`--json`/etc. show up on every node without repeating a root-level dump, and a mid-tree umbrella's own options show up on its descendants too), and `subcommands` (the same shape, recursively). Hidden and dev-only surfaces are excluded — the same visibility rule `--help` uses — so what you see is exactly what the current build actually exposes.
+Each node in `data.commands` carries `name`, `aliases`, `description`, `arguments` (positional, with `required`/`variadic`), `options` (this command's own flags: `long`/`short`/`valuePlaceholder`/`default`/`description`), `globalOptions` (same shape — flags inherited from every ancestor, so `--format`/`--json`/etc. show up on every node without repeating a root-level dump, and a mid-tree umbrella's own options show up on its descendants too), and `subcommands` (the same shape, recursively). Hidden and dev-only surfaces are excluded — the same visibility rule `--help` uses — so what you see is exactly what the current build and its installed plugins actually expose.
+
+**Plugin commands are listed too.** `unity commands` reads each installed plugin's own command listing: a group plugin's commands join the built-in group's `subcommands` (`unity-cloud`'s below `cloud`), and a standalone plugin that declares a listing adds one top-level command. Each such node, and every subcommand below it, carries `source: "plugin"` and `plugin`, the executable that supplies it (`unity-cloud`), with or without `--include-editor`. Built-ins win a name clash, and a plugin description is plain text. A plugin whose listing is not cached gets at most 3 seconds; one that fails or is slow adds nothing, and the built-ins still print.
 
 **Add the connected Editor's commands: `unity commands --include-editor`.** The manifest then also lists the Pipeline commands of the Editor for the project `UNITY_PROJECT_PATH` names, else the one in the working directory, after the CLI's own. Every top-level entry carries `source`: `cli` for the CLI's commands, `editor` for the Editor's. An Editor entry has the node shape above (no aliases, arguments or subcommands; one option per parameter) plus `group`, `invoke` (`unity command <name>`) and `parameters`, each with `name`, `type`, `required`, `description` and, when the Editor gives one, `default`. `data.editor` says whether the Editor was asked: `{"checked": true}`, or `{"checked": false, "reason": ...}` with `noEditor`, `ambiguous`, `failed` or `timedOut`, plus a warning naming the command that helps. The Editor gets at most 3 seconds. Without the flag the manifest never contacts an Editor. The human listing adds an `Editor commands` section, and the tsv rows add `command <name>` paths.
 
-**Search it instead of dumping it: `unity commands --grep <pattern>`** (or `unity command --query <pattern>`, the same search). The same tree, plus the plugin catalog (the same universe `unity plugins` reports, installed or not) and the Pipeline commands of the live connected Editor, filtered to what matches. A command matches on its full path (`plugins`), name, aliases, description, arguments, or its own options; the inherited global options are not searched, since every command has them. A plugin matches on its id, display name, registry description, or the command word that runs it (`ugs`, `uvcs`, `cm`, `ai`):
+**Search it instead of dumping it: `unity commands --grep <pattern>`** (or `unity command --query <pattern>`, the same search). The same tree, including the commands installed plugins add, plus the plugin catalog (the same universe `unity plugins` reports, installed or not) and the Pipeline commands of the live connected Editor, filtered to what matches. A command matches on its full path (`plugins`), name, aliases, description, arguments, or its own options; the inherited global options are not searched, since every command has them. A plugin matches on its id, display name, registry description, or the command word that runs it (`ugs`, `uvcs`, `cm`, `ai`):
 
 ```bash
 # One match per line: kind, name, state, how to run it, description
@@ -794,7 +834,9 @@ unity command editor dialog answer <id> <button>  # press a button, by its label
 
 With several Editors open, name one with `--project-path`, `--pid`, `--port` or `--instance`, or run the command from inside its project. `unity pipeline list` also names the open dialog, with the phase the Editor is in. A message box can be answered this way; an Editor window opened with `ShowModal` can only be closed in the Editor, and `unity command editor dialog` says so.
 
-A dialog-blocked failure names the exact dialog id and the command to run: `unity command editor dialog answer` when the Editor reports its dialogs (for an Editor window it says to close it in the Editor instead), else the package's `editor.dialog answer` / `editor.dialog dismiss` (below). What you do **after** answering depends on when the block happened:
+With `--json` or `--format ndjson`, `data` is the open dialog (`null` when none is open). `unity command editor lifecycle --json` describes the Editor itself: `pid`, `unityVersion`, `batchMode`, `phase`, `projectPath`, `safeMode`, `compiling` and `dialog`, a one-line summary of the open dialog (`null` when none is open). An Editor that answers only text keeps the `endpoint`, `exitCode` and `output` shape.
+
+A dialog-blocked failure names the exact dialog id and the command to run: `unity command editor dialog answer` when the Editor reports its dialogs (for an Editor window it says to close it in the Editor instead), else the package's `dialog_answer` / `dialog_dismiss` (below), but only when the Editor lists that command in `unity command`. When it lists neither, the message says a person must answer the dialog in the Editor: no command can, so don't try one. What you do **after** answering depends on when the block happened:
 
 1. **The command was rejected before it ever ran** — a pre-flight `blocked_by_dialog` failure, reported at once rather than after a wait. The message says to answer the dialog, then retry: run `unity command editor dialog` to confirm what's open, `unity command editor dialog answer <id> <button>`, then send the exact same command again. Nothing ran the first time, so retrying is correct.
 2. **The command was already dispatched and then timed out with a dialog open** — `unity command`'s own timeout, or `unity job wait` giving up on its `--timeout`. The message says the command is still running in the Editor: answer the dialog the same way, but do **not** run the command again — it may already be executing behind the dialog, and resubmitting it would run it twice. Check its result instead (`unity job wait <job-id>` if it ran as a job — see *job* above).
@@ -803,12 +845,12 @@ A dialog-blocked failure names the exact dialog id and the command to run: `unit
 Against an Editor that does not report its dialogs, `unity command editor dialog` goes to the `com.unity.pipeline` package like any other command and fails as an unknown command. On Unity 6000.7+ with a `com.unity.pipeline` that has the dialog commands, use the package's instead:
 
 ```bash
-unity command editor.dialog list                 # see what's open: id, title, message, buttons
-unity command editor.dialog answer <id> <button> # click a button, by index or exact/case-insensitive label
-unity command editor.dialog dismiss <id>         # closes an Editor window, or a message box that has a cancel button
+unity command dialog_list                 # see what's open: id, title, message, buttons
+unity command dialog_answer <id> <button> # click a button, by index or exact/case-insensitive label
+unity command dialog_dismiss <id>         # closes an Editor window, or a message box that has a cancel button
 ```
 
-`editor.dialog answer` / `editor.dialog dismiss` report a dialog that opened on top as `pending`, with the new dialog in the result's `dialogs` array (innermost last). Without either, answer the dialog in the Editor.
+`dialog_answer` / `dialog_dismiss` report a dialog that opened on top as `pending`, with the new dialog in the result's `dialogs` array (innermost last). Without either, answer the dialog in the Editor.
 
 #### command — discover a connected Editor's tools
 
@@ -837,7 +879,7 @@ unity status --until-ready --project-path ~/UnityProjects/megacity --format json
 unity status --until-ready --timeout 60 --format json
 ```
 
-Reads the lockfile the Pipeline package writes per running Editor (faster and more CI-friendly than `pipeline editors`). Each row names its project as `projectPath` and its Editor as `editorVersion`; `project` and `version` hold the same values and are deprecated. While an Editor is in Play mode, its row also carries `frameCount` and `playerLoopTicking` when the installed `com.unity.pipeline` reports them; `playerLoopTicking: false` outside a pause means the game is frozen (see the Play-mode verification loop reference). Stale-heartbeat instances are reported as `unreachable` without an HTTP probe. An Editor that is still starting up, or whose main thread a modal dialog freezes, is reported as `starting` rather than `ready` (the CLI probes the Editor’s main thread directly), so a script that polls `status` does not treat a booting or frozen Editor as ready. A frozen Editor that nothing has asked about for 60 seconds reads `unreachable` instead, because the Pipeline package refreshes its heartbeat only when asked. An Editor busy running another command still reads `ready`. Read the error code, not the exit code: `starting` yields `STATUS_NOT_READY`, and the failure codes below exit 6, except `STATUS_NO_INSTANCES` and `STATUS_ALL_UNREACHABLE`, which exit 12. When the Editor reports the dialog (Unity 6000.7 or later), the `starting` row carries `blockedBy` (`reason: "dialog"`, and `dialogs` with each one’s `level` and `title`, innermost last) and the code is `STATUS_BLOCKED_BY_DIALOG`: someone has to answer the dialog, so `--until-ready` stops at once instead of waiting. An older Editor can’t name it, so its row is plain `starting`. With `--format json`/`ndjson`, emits a `success: false` envelope (`STATUS_NO_INSTANCES` / `STATUS_PIPELINE_LOAD_PENDING` / `STATUS_NOT_READY` / `STATUS_BLOCKED_BY_DIALOG` / `STATUS_SAFE_MODE` / `STATUS_ALL_UNREACHABLE`) and a non-zero exit when no Editor is reachable, so CI scripts can gate on Editor availability. `STATUS_SAFE_MODE` means an Editor is in Safe Mode: its row is `unreachable` with `safeMode.compileErrors` (see [Recovering from Safe Mode](#recovering-from-safe-mode-connection-fails-because-of-compile-errors)). `STATUS_PIPELINE_LOAD_PENDING` means an Editor has the project open with the package in its manifest but hasn't loaded it yet (see [Getting an Editor to drive](#getting-an-editor-to-drive)).
+Reads the lockfile the Pipeline package writes per running Editor (faster and more CI-friendly than `pipeline editors`). Each row names its project as `projectPath` and its Editor as `editorVersion`; `project` and `version` hold the same values and are deprecated. While an Editor is in Play mode, its row also carries `frameCount` and `playerLoopTicking` when the installed `com.unity.pipeline` reports them; `playerLoopTicking: false` outside a pause means the game is frozen (see the Play-mode verification loop reference). Stale-heartbeat instances are reported as `unreachable` without an HTTP probe. An Editor that is still starting up, or whose main thread a modal dialog freezes, is reported as `starting` rather than `ready` (the CLI probes the Editor’s main thread directly), so a script that polls `status` does not treat a booting or frozen Editor as ready. A frozen Editor that nothing has asked about for 60 seconds reads `unreachable` instead, because the Pipeline package refreshes its heartbeat only when asked. An Editor busy running another command still reads `ready`, unless the OS window list shows a dialog of its process that the CLI recognizes (on Windows any message box with buttons, on macOS and Linux the Editor's known prompts): that row is `starting` with `blockedBy`, on every Editor version, with the dialog's `title` and no `level`. Read the error code, not the exit code: `starting` yields `STATUS_NOT_READY`, and the failure codes below exit 6, except `STATUS_NO_INSTANCES` and `STATUS_ALL_UNREACHABLE`, which exit 12. When the Editor reports the dialog (Unity 6000.7 or later), the `starting` row carries `blockedBy` (`reason: "dialog"`, and `dialogs` with each one’s `level` and `title`, innermost last) and the code is `STATUS_BLOCKED_BY_DIALOG`: someone has to answer the dialog, so `--until-ready` stops at once instead of waiting. An older Editor can’t name it, so its row is plain `starting`. With `--format json`/`ndjson`, emits a `success: false` envelope (`STATUS_NO_INSTANCES` / `STATUS_PIPELINE_LOAD_PENDING` / `STATUS_NOT_READY` / `STATUS_BLOCKED_BY_DIALOG` / `STATUS_SAFE_MODE` / `STATUS_ALL_UNREACHABLE`) and a non-zero exit when no Editor is reachable, so CI scripts can gate on Editor availability. `STATUS_SAFE_MODE` means an Editor is in Safe Mode: its row is `unreachable` with `safeMode.compileErrors` (see [Recovering from Safe Mode](#recovering-from-safe-mode-connection-fails-because-of-compile-errors)). `STATUS_PIPELINE_LOAD_PENDING` means an Editor has the project open with the package in its manifest but hasn't loaded it yet (see [Getting an Editor to drive](#getting-an-editor-to-drive)).
 
 **Waiting for ready: use `--until-ready`, not a polling loop.** After `unity open`, after `editor.playmode start` (which drops the Pipeline listener for about 8 seconds), or after a domain reload, `unity status --until-ready` keeps checking until a matching Editor reports `ready`, then prints the same envelope a plain `status` would, with exit 0. It works when no Editor exists yet at the moment you call it, as long as one appears before the timeout. `--port` and `--project-path` scope every check, so a ready Editor for another project never ends the wait. A `--project-path` that is an existing directory matches that project only, so pass the project's full path: an Editor open on a sibling checkout (`MyGame-lighting` next to `MyGame`) is another project and never matches it. A value that isn't a directory, such as the bare name `megacity`, matches any project path containing it, case-insensitively. `--timeout <seconds>` sets the budget (default 300; `0` takes one check). On timeout it exits 6 and the envelope reports the last state it saw, with that state’s usual code, so read `errors[0].code` exactly as you would for a plain `status`. `--timeout` without `--until-ready` is rejected (exit 2, `STATUS_TIMEOUT_REQUIRES_UNTIL_READY`). The batch-mode caveat above still applies: an Editor that `status` never lists is never reported ready, so `--until-ready` would wait out the whole budget for it.
 
@@ -1112,7 +1154,7 @@ unity shell
 - **Tab completion** — press Tab to complete command names, subcommands, option flags, and option values (for example `--format`) against the live command tree, plus the shell's own builtins. After `command`, Tab offers the connected Editor's commands and the chosen command's parameters, waiting at most 1 second for the Editor.
 - Interactive prompts (confirmations, sign-in) work inside the shell, and a write in one command (`auth logout`, `config`, `editors default`, …) is visible to the next.
 - Piped/scripted sessions (`… | unity shell`) run every line and exit with the first command that failed (0 when every command succeeds), so a batch is usable in automation with `$?`. Interactive sessions still exit 0.
-- In a piped session and in `--protocol ndjson` mode, stdin carries the shell's own commands, so a command the shell dispatches sees an **empty stdin**. `--secret-from-stdin` and `--key-from-stdin` therefore read nothing there and report a missing secret (exit 2). `--git-token-stdin` reports nothing: it resolves no token and falls through to `--git-token`, the provider token environment variable, and the credential helper, so a clone or link can proceed with an ambient credential. Plugin lines (`unity-*` on PATH) are the exception: they still inherit the shell’s stdin and can read its command stream. Pass the secret another way (`--client-secret`, `--key`, `--git-token`, or its environment variable), or run that command outside the shell with the secret piped to it.
+- In a piped session and in `--protocol ndjson` mode, stdin carries the shell's own commands, so a command the shell dispatches sees an **empty stdin**. `--secret-from-stdin` and `--key-from-stdin` therefore read nothing there and report a missing secret (exit 2). `--git-token-from-stdin` reports nothing: it resolves no token and falls through to `--git-token`, the provider token environment variable, and the credential helper, so a clone or link can proceed with an ambient credential. Plugin lines (`unity-*` on PATH) are the exception: they still inherit the shell’s stdin and can read its command stream. Pass the secret another way (`--client-secret`, `--key`, `--git-token`, or its environment variable), or run that command outside the shell with the secret piped to it.
 
 #### Session context & defaults
 
