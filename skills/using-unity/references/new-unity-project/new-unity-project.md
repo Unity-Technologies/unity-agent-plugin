@@ -16,7 +16,7 @@ mode, defaults, ordering, background installs, handoffs.
 - **`unity-cli`** — install, auth/license, Editor install, creation, source control, open. Its
   "Bootstrap a new project from scratch" workflow is the backbone here.
 - **`unity-package-management`** — packages with the Pipeline `package` commands (C# script fallback).
-- **`urp-postprocessing`**, **`ui`**, **`2d-pixel-perfect`** — visual-baseline mechanics (Step 7).
+- **`urp-postprocessing`**, **`create-ui`**, **`configure-2d-pixel-perfect`** — visual-baseline mechanics (Step 7).
 - **`craft-game-floors`** — the craft floors (look, feel, audio, shell, live floor, the done gate),
   loaded at Step 6 and carried through the build.
 - **`implement-in-app-purchases`**, **`levelplay-unity-integration`**, **`build-live-game`** —
@@ -70,7 +70,7 @@ Every row reverses on a word; change a row only with a run-earned receipt.
 
 | Decision | Paved opinion |
 |---|---|
-| Editor version | `--editor-version latest`, explicit |
+| Editor version | Create's pick, no `--editor-version` |
 | Template | URP; 3D unless the prompt says 2D (`--template 3d` or `2d`) |
 | Platforms | Desktop only; add modules when the prompt implies them ("mobile game" → ios/android) |
 | Monetization | None at creation; noted for later |
@@ -98,7 +98,7 @@ Step 3 reconciles the result against it.
 
 ## Before Step 1: check the delegated skills are loaded
 
-Look for `unity-cli`, `unity-package-management`, `urp-postprocessing`, `ui`, `build-live-game`
+Look for `unity-cli`, `unity-package-management`, `urp-postprocessing`, `create-ui`, `build-live-game`
 and `craft-game-floors` in your client's skills. If any is missing, say which and what it does, and offer the install routes
 in [references/skill-setup.md](references/skill-setup.md), in the same question as sign-in and
 license — never install without a yes. A decline gets the fallback at its step, gap named in the
@@ -108,7 +108,7 @@ report; without `unity-package-management`, Step 5 can't run, so say so before S
 
 1. **Concept** (paved: parsed from the prompt). 2. **Platforms & monetization** — print the
 manifest (paved), then **start the create in the background**: `projects create --install-editor`
-installs the Editor + modules (minutes), then creates the project; keep talking meanwhile.
+installs a missing Editor + modules (minutes), then creates the project; keep talking meanwhile.
 3. **(joins)** reconcile the result against the manifest. 4. **Source control.** 5. **Packages.**
 6. **Player identity, then the craft floors** — confirm create's identity or wire it; load
 `craft-game-floors`. 7. **Visual baseline** on the craft skill's art bible. 8. **Save & first commit.**
@@ -134,8 +134,10 @@ Two decisions (paved: filled from the Defaults table, then **print the manifest*
   **modules** (`--module`) and argue for leaner packages on mobile/WebGL.
 - **Monetization**: none / premium / IAP / ads / mix — this only decides the Step 11 handoff.
 
-Default to an explicit `--editor-version latest` unless the user names a version — without the
-flag, create prefers a stored default or an older installed Editor.
+Pass `--editor-version` only for a version the user names, or `latest` when they choose the newer
+release (create then installs its modules too; `unity install latest` doesn't). Without the flag,
+create uses the stored default, else the newest installed Editor (`unity editors --installed` shows
+which, for the manifest), else installs the latest release.
 
 For a cloud-linked create, pick the organization first: `unity cloud orgs --format json`. When
 `data.activeOrganizationId` is null and `data.organizations` holds exactly one org, pass that org's `id` as
@@ -155,15 +157,14 @@ names and auth / license setup):
 ```bash
 unity --version   # sign-in and license: settled before your first question (see above)
 
-# Start in the BACKGROUND. Module names per platform are in the unity-cli skill.
+# Start in the BACKGROUND.
 # --bare only on the user's ask (see Mode).
-unity projects create "<Name>" --output-dir <dir> --editor-version latest \
+unity projects create "<Name>" --output-dir <dir> \
   --template <3d|2d> --install-editor --module <platform-modules> --accept-eula \
-  [--cloud-org <id>] --format json
+  [--editor-version <version|latest>] [--cloud-org <id>] --format json
 ```
 
-The command waits for the install, then creates the project, so its one result covers both. If you
-have nothing left to ask, it's fine to just wait.
+Its one result covers any install and the create. With nothing left to ask, just wait.
 
 **Template:** `--template 3d` / `2d` resolve to the URP templates. Pass a Built-in template id only
 when the user asks for Built-in (deprecated from 6.5, removed in 6.7).
