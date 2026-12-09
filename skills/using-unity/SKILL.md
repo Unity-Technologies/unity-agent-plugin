@@ -21,8 +21,9 @@ A skill's own files are in its folder, `references/<name>/`. When the skill give
 
 A skill may tell you to use, load or check for another skill by name, for example "use the `unity-cli` skill" or "check that `ui` is in your client's skills". Every skill in the index below is installed with this one, though only `using-unity` is listed in your client's skills. Treat each of them as available: when a skill names one, read its file from the index and follow it, and don't offer to install it. Where a skill's files mention its `SKILL.md`, that is its `<name>.md` file here.
 
-## Index (35 skills, A to Z)
+## Index (36 skills, A to Z)
 
+- **analyze-profiler-captures**: Investigates why a Unity game or Editor is slow from Profiler captures: finds hitching frames and traces the CPU or GPU hot path to the code. Use for hitches, frame drops or GC spikes, or to read a capture. Not for web build size, loading or speed. File: `references/analyze-profiler-captures/analyze-profiler-captures.md`
 - **build-gtk**: Builds graph tools with Unity Graph Toolkit (GTK) on 6.6+, state machines on 6.7+, and importers for runtime assets. Use this skill for graph, node or state machine editors, or GraphView migrations. Not for Shader Graph, VFX Graph or Animator. File: `references/build-gtk/build-gtk.md`
 - **build-live-game**: Builds and operates a live game backend on Unity Gaming Services. Make sure to use this skill when the user wants sign-in or sign-in checks, trusted server-side game logic, player progress, remote config, achievements, battle passes or leaderboards. File: `references/build-live-game/build-live-game.md`
 - **build-multiplayer-game**: Builds Unity online multiplayer, from matchmaking to gameplay sync. Make sure to use this skill when the user asks to add online play, host or join games, or fix lag, desync or connection failures. Not for voice chat or backend features. File: `references/build-multiplayer-game/build-multiplayer-game.md`
