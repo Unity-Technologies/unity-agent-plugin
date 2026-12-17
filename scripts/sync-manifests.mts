@@ -5,7 +5,10 @@
 //   node scripts/sync-manifests.mts          write the shared values into every manifest
 //   node scripts/sync-manifests.mts --check  fail if any manifest has drifted (CI runs this)
 //
-// To release, change "version" in plugin-metadata.json and run the script without --check.
+// The patch number of "version" is set when the plugin is published, so every publish is a
+// version of its own. Where the plugin is edited, "version" in plugin-metadata.json has a
+// placeholder in the patch position: leave it there. To change the major, minor or pre-release
+// part, edit that part and run the script without --check.
 // Platform-only fields (descriptions, the Codex interface block, Antigravity prompts) stay in
 // each manifest and are not touched.
 //

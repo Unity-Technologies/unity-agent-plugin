@@ -3,7 +3,7 @@
 //
 //   node scripts/build-codex-zip.mts            writes dist/unity-codex-<version>.zip
 //
-// Run it on a clean checkout of merged main, after the version bump. The zip holds one folder,
+// Run it on a clean checkout of this repository's merged main. The zip holds one folder,
 // `unity`, with the skills (no evals/ or tests/), the root plugin.json, the Codex manifest, the
 // README, the license and the logos the Codex manifest references. It refuses to build if the
 // manifests disagree on the name or version, or drift from scripts/plugin-metadata.json.
