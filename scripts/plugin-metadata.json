@@ -1,5 +1,5 @@
 {
-  "version": "0.1.12-beta",
+  "version": "0.1.13-beta",
   "versionNote": "The patch number is set when the plugin is published. Change only the major, minor or pre-release part of the version.",
   "author": {
     "name": "Unity Technologies",
