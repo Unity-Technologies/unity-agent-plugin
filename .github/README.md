@@ -78,7 +78,7 @@ also shows `unity` as installed and enabled.
 
 ```
 PLUGIN                    STATUS              VERSION
-unity@unity-agent-plugin  installed, enabled  0.1.12-beta
+unity@unity-agent-plugin  installed, enabled  0.1.13-beta
 ```
 
 **Grok**: type `/` and `using-unity` appears in the slash menu. Grok uses the plain skill
@@ -89,14 +89,14 @@ installed skill shares the same name. `grok plugin list` shows `unity`, and
 **Antigravity** — run `agy plugin list`:
 
 ```
-- unity (enabled, 0.1.12-beta)
+- unity (enabled, 0.1.13-beta)
 ```
 
 **GitHub Copilot CLI** — run `copilot plugin list`:
 
 ```
 Installed plugins:
-  • unity@unity-agent-plugin (v0.1.12-beta)
+  • unity@unity-agent-plugin (v0.1.13-beta)
 ```
 
 `copilot skill list` lists `using-unity` under "Plugin skills".
